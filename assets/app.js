@@ -183,7 +183,7 @@
       a: "[aáàâãä]", e: "[eéèêë]", i: "[iíìîï]",
       o: "[oóòôõö]", u: "[uúùûü]", c: "[cç]", n: "[nñ]"
     };
-    return term.split("").map((ch) => map[ch] || ch.replace(/[.*+?^${}()|[\]\]/g, "\$&")).join("");
+    return term.split("").map((ch) => map[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("");
   }
 
   function highlightText(text, query) {
