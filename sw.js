@@ -1,4 +1,4 @@
-const CACHE_NAME = "receitas-mouta-v13";
+const CACHE_NAME = "receitas-mouta-v14";
 const PRECACHE = [
   "./",
   "./index.html",
