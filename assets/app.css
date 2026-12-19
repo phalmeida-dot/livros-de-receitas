@@ -502,3 +502,12 @@ html, body {
   .nav-prev { left: 4px; }
   .nav-next { right: 4px; }
 }
+
+/* === V9 MOBILE TOPBAR FIT === */
+@media (max-width: 520px) {
+  .topbar { padding: 8px 8px; gap: 6px; }
+  .topbar-center { gap: 5px; }
+  .topbar-right { gap: 5px; }
+  .book-select { max-width: 148px; padding: 6px 24px 6px 9px; font-size: 12px; }
+  .icon-btn, .topbar .pill-btn { min-width: 34px; height: 34px; padding: 0 8px; }
+}
