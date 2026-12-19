@@ -1,4 +1,4 @@
-const CACHE_NAME = "receitas-mouta-v5";
+const CACHE_NAME = "receitas-mouta-v6";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -8,9 +8,6 @@ const PRECACHE = [
   "./assets/book-shared.css",
   "./assets/app.css",
   "./assets/app.js",
-  "./assets/icons/icon-192.png",
-  "./assets/icons/icon-512.png",
-  "./assets/icons/apple-touch-icon.png",
   "./books/catalog.json",
   "./books/search-index.json"
 ];
@@ -31,8 +28,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  // Network-first so updates appear immediately; falls back to cache when offline!
   event.respondWith(
-    fetch(event.request, { cache: "no-cache" }).then((resp) => {
+    fetch(event.request).then((resp) => {
       if (resp && resp.status === 200) {
         const clone = resp.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));

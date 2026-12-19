@@ -486,3 +486,6 @@ html, body {
 .flip-leaf.flip-single-next.turning { transform: rotateY(-108deg); opacity: 0.08; }
 .flip-leaf.flip-single-prev-start { left: 0; right: auto; transform-origin: left center; transform: rotateY(-108deg); opacity: 0.2; }
 .flip-leaf.flip-single-prev-start.turning { transform: rotateY(0deg); opacity: 1; }
+
+/* === V6 READER FOOTER === */
+.reader-footer { min-height: 52px; padding: 6px 18px calc(6px + env(safe-area-inset-bottom, 0px)); }
