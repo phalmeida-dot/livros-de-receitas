@@ -1,7 +1,7 @@
 (() => {
   const PAGE_W = 559;
   const PAGE_H = 794;
-  const APP_VER = "12";
+  const APP_VER = "13";
 
   const state = {
     catalog: null,
@@ -115,11 +115,12 @@
     ).join("");
   }
 
+  const SHORT_BOOK = { "salgados-mouta": "Salgados Mouta", "receitas-experimentadas": "Experimentadas", "doces-mouta": "Doces", "clube-das-acacias": "Acácias", "panificacao-artesanal": "Panificação", "cozinhart-vol1": "COZINHART", "paes-caseiros": "Pães Caseiros" };
   function renderGeneralFilters() {
     const el = $("generalBookFilters");
     const chips = [
       { id: "all", label: "Todos os 7 livros" },
-      ...state.catalog.books.map((b) => ({ id: b.id, label: `${b.volume} ${b.title.split(" ").slice(0,2).join(" ")}` }))
+      ...state.catalog.books.map((b) => ({ id: b.id, label: `${b.volume} · ${SHORT_BOOK[b.id] || b.title}` }))
     ];
     el.innerHTML = chips.map((c) =>
       `<button class="gf-chip ${c.id === state.generalBookFilter ? "active" : ""}" data-gf="${esc(c.id)}">${esc(c.label)}</button>`

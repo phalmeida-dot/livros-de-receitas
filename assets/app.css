@@ -558,3 +558,48 @@ mark.page-hit {
 .toc-list a, .exp-toc-list a {
   cursor: pointer;
 }
+
+/* === V13 MOBILE HOME: MODE SWITCH + FILTERS + WHATSAPP === */
+.wa-mini { color: #8fe3ad; background: rgba(37,211,102,.16); border-color: rgba(37,211,102,.5); }
+@media (max-width: 640px) {
+  .hero, .library-hero { padding-left: 14px; padding-right: 14px; }
+  .mode-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    width: 100%; max-width: 440px; margin-left: auto; margin-right: auto;
+    padding: 5px; border-radius: 18px; box-sizing: border-box;
+  }
+  .mode-tab {
+    justify-content: center; text-align: center; white-space: nowrap;
+    padding: 11px 6px; font-size: 13px; gap: 6px; min-width: 0;
+    border-radius: 14px; line-height: 1.15;
+  }
+  .mode-tab svg { flex: 0 0 auto; width: 15px; height: 15px; }
+  .general-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .general-filters { gap: 6px; }
+  .gf-chip { font-size: 12px; padding: 6px 11px; }
+  .general-search-wrap { min-width: 0; max-width: none; width: 100%; box-sizing: border-box; }
+  .book-card-actions { flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 380px) {
+  .mode-tab { font-size: 12px; padding: 10px 4px; gap: 5px; }
+  .mode-tab svg { width: 14px; height: 14px; }
+}
+@media (max-width: 640px) {
+  .mode-tabs { display: grid !important; }
+  .mode-tab { overflow: hidden; min-width: 0; }
+  .mode-tab svg { display: none; }
+  .mode-tab { font-size: 13.5px; }
+}
+@media (max-width: 380px) { .mode-tab { font-size: 12.5px; } }
+/* V13b: stacked full-width mode switch on phones (labels never collide) */
+@media (max-width: 480px) {
+  .mode-tabs {
+    display: flex !important; flex-direction: column; gap: 6px;
+    width: 100%; max-width: 360px; border-radius: 20px; padding: 6px;
+  }
+  .mode-tab {
+    width: 100%; justify-content: center; padding: 11px 12px; font-size: 14.5px;
+    white-space: nowrap; overflow: visible; border-radius: 15px;
+  }
+  .mode-tab svg { display: inline-block !important; width: 16px; height: 16px; }
+}
