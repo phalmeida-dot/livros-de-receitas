@@ -37,7 +37,7 @@
   // Register Service Worker for offline PWA
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js?v=7").then((r) => r.update()).catch(() => {});
+      navigator.serviceWorker.register("./sw.js?v=8").then((r) => r.update()).catch(() => {});
     });
   }
 
@@ -49,8 +49,8 @@
 
   async function init() {
     const [catRes, idxRes] = await Promise.all([
-      fetch("./books/catalog.json?v=7"),
-      fetch("./books/search-index.json?v=7"),
+      fetch("./books/catalog.json?v=8"),
+      fetch("./books/search-index.json?v=8"),
     ]);
     state.catalog = await catRes.json();
     state.searchIndex = await idxRes.json();
