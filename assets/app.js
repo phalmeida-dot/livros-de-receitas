@@ -635,3 +635,14 @@
     $("shelfPanel").innerHTML = `<p style="color:#f8b4b4">Erro ao carregar a coleção: ${esc(err.message)}</p>`;
   });
 })();
+
+
+if ("serviceWorker" in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!refreshing) {
+      refreshing = true;
+      window.location.reload();
+    }
+  });
+}
