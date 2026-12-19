@@ -464,3 +464,25 @@ html, body {
   .topbar { padding: 0 8px; gap: 6px; }
   .book-switcher { max-width: 150px; }
 }
+
+/* === SILKY 60FPS TRUE 3D PAGE-TURN PHYSICS (ZERO JUMP) === */
+.flip-leaf {
+  transition: transform 0.54s cubic-bezier(0.32, 0.08, 0.24, 1), opacity 0.48s ease !important;
+  will-change: transform;
+}
+.flip-leaf::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to right, rgba(0,0,0,0.16), rgba(0,0,0,0) 24%, rgba(0,0,0,0) 76%, rgba(0,0,0,0.12));
+  opacity: 0; transition: opacity 0.27s ease;
+}
+.flip-leaf.turning::after { opacity: 1; }
+.flip-leaf.flip-next { right: 0; left: auto; transform-origin: left center; transform: rotateY(0deg); }
+.flip-leaf.flip-next.turning { transform: rotateY(-180deg); }
+.flip-leaf.flip-prev { left: 0; right: auto; transform-origin: right center; transform: rotateY(0deg); }
+.flip-leaf.flip-prev.turning { transform: rotateY(180deg); }
+
+/* Mobile / Tablet single-page smooth peel */
+.flip-leaf.flip-single-next { left: 0; right: auto; transform-origin: left center; transform: rotateY(0deg); opacity: 1; }
+.flip-leaf.flip-single-next.turning { transform: rotateY(-108deg); opacity: 0.08; }
+.flip-leaf.flip-single-prev-start { left: 0; right: auto; transform-origin: left center; transform: rotateY(-108deg); opacity: 0.2; }
+.flip-leaf.flip-single-prev-start.turning { transform: rotateY(0deg); opacity: 1; }

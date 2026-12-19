@@ -181,7 +181,7 @@
     // Highlight simple case-insensitive matches on original text
     let out = safe;
     for (const t of terms.slice(0, 3)) {
-      const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
+      const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\$&")})`, "ig");
       out = out.replace(re, "<mark>$1</mark>");
     }
     return out;
@@ -324,6 +324,23 @@
     scaleBookToFit();
   }
 
+  function getSpreadNums(book, pNum) {
+    if (state.singleMode) return { left: 0, right: pNum };
+    if (pNum <= 1) return { left: 0, right: 1 };
+    const left = normalizeSpreadPage(pNum);
+    const right = left + 1 <= book.pageCount ? left + 1 : 0;
+    return { left, right };
+  }
+
+  function wirePageLinks(root) {
+    root.querySelectorAll("[data-goto-page]").forEach((a) => {
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        goToPage(Number(a.dataset.gotoPage));
+      });
+    });
+  }
+
   function turnPage(dir) {
     const book = state.currentBook;
     if (!book || state.turning) return;
@@ -339,33 +356,102 @@
     target = Math.max(1, Math.min(book.pageCount, target));
     if (target === state.currentPage) return;
 
-    // 3D Page-turn leaf animation
     state.turning = true;
     const leaf = $("flipLeaf");
     const front = $("flipFront");
     const back = $("flipBack");
+    const oldNums = getSpreadNums(book, state.currentPage);
+    const newNums = getSpreadNums(book, target);
 
-    if (dir > 0) {
-      front.innerHTML = $("slotRight").innerHTML;
-      back.innerHTML = getPageHtml(book, target);
-      leaf.className = "flip-leaf flip-next";
+    leaf.className = "flip-leaf";
+    leaf.style.transition = "none";
+
+    if (state.singleMode) {
+      if (dir > 0) {
+        // Peel old page away to the left, immediately revealing new page sitting underneath!
+        front.innerHTML = getPageHtml(book, oldNums.right);
+        back.innerHTML = "";
+        $("slotRight").innerHTML = getPageHtml(book, newNums.right);
+        wirePageLinks($("slotRight"));
+        leaf.classList.add("flip-single-next");
+        leaf.hidden = false;
+        void leaf.offsetWidth;
+        leaf.style.transition = "";
+        leaf.classList.add("turning");
+      } else {
+        // Swing new page smoothly back from the left over old page!
+        front.innerHTML = getPageHtml(book, newNums.right);
+        back.innerHTML = "";
+        leaf.classList.add("flip-single-prev-start");
+        leaf.hidden = false;
+        void leaf.offsetWidth;
+        leaf.style.transition = "";
+        leaf.classList.add("turning");
+      }
     } else {
-      front.innerHTML = state.singleMode ? $("slotRight").innerHTML : $("slotLeft").innerHTML;
-      back.innerHTML = getPageHtml(book, target);
-      leaf.className = "flip-leaf flip-prev";
+      if (dir > 0) {
+        // Desktop FORWARD: slotRight IMMEDIATELY gets newR underneath; leaf flips oldR (front) -> newL (back)!
+        front.innerHTML = getPageHtml(book, oldNums.right);
+        back.innerHTML = getPageHtml(book, newNums.left);
+        $("slotRight").innerHTML = getPageHtml(book, newNums.right);
+        wirePageLinks($("slotRight"));
+        leaf.classList.add("flip-next");
+        leaf.hidden = false;
+        void leaf.offsetWidth;
+        leaf.style.transition = "";
+        leaf.classList.add("turning");
+      } else {
+        // Desktop BACKWARD: slotLeft IMMEDIATELY gets newL underneath; leaf flips oldL (front) -> newR (back)!
+        front.innerHTML = getPageHtml(book, oldNums.left);
+        back.innerHTML = getPageHtml(book, newNums.right);
+        $("slotLeft").innerHTML = getPageHtml(book, newNums.left);
+        wirePageLinks($("slotLeft"));
+        leaf.classList.add("flip-prev");
+        leaf.hidden = false;
+        void leaf.offsetWidth;
+        leaf.style.transition = "";
+        leaf.classList.add("turning");
+      }
     }
-    leaf.hidden = false;
-    void leaf.offsetWidth;
-    leaf.classList.add("turning");
 
-    setTimeout(() => {
+    const finish = () => {
       state.currentPage = target;
-      renderSpread();
+      // Swap only the covered half (pixel-identical to the landed leaf -> ZERO jump!)
+      if (state.singleMode) {
+        if (dir < 0) {
+          $("slotRight").innerHTML = getPageHtml(book, newNums.right);
+          wirePageLinks($("slotRight"));
+        }
+      } else if (dir > 0) {
+        $("slotLeft").innerHTML = getPageHtml(book, newNums.left);
+        wirePageLinks($("slotLeft"));
+      } else {
+        $("slotRight").innerHTML = getPageHtml(book, newNums.right);
+        wirePageLinks($("slotRight"));
+      }
+      // Update footer controls & URL without re-rendering untouched slot
+      const lbl = state.singleMode
+        ? `Página ${state.currentPage} / ${book.pageCount}`
+        : (state.currentPage === 1
+            ? `Capa (1 / ${book.pageCount})`
+            : `Páginas ${newNums.left}${newNums.right ? "–" + newNums.right : ""} / ${book.pageCount}`);
+      $("pageIndicator").textContent = lbl;
+      $("pageSlider").value = String(state.currentPage);
+      $("btnPrev").disabled = state.currentPage <= 1;
+      $("btnNext").disabled = state.singleMode
+        ? state.currentPage >= book.pageCount
+        : (newNums.right === 0 || newNums.right >= book.pageCount);
+
       leaf.hidden = true;
-      leaf.classList.remove("turning");
+      leaf.className = "flip-leaf";
       state.turning = false;
       location.hash = `#${book.id}/p${state.currentPage}`;
-    }, 520);
+    };
+
+    let done = false;
+    const onEnd = () => { if (!done) { done = true; leaf.removeEventListener("transitionend", onEnd); finish(); } };
+    leaf.addEventListener("transitionend", onEnd);
+    setTimeout(onEnd, 620);
   }
 
   function goToPage(pNum) {

@@ -751,7 +751,7 @@ ol.exp-toc-list li.exp-toc-extra .iname {
   padding: 1px 7px; border-radius: 999px; font-weight: 600; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase;
 }
 .exp-page .rtitle, .exp-page .indextitle, .exp-page .exp-div-title { color: var(--bk-primary) !important; }
-.exp-page .lbl { color: var(--bk-primary) !important; border-bottom-color: var(--bk-accent-soft) !important; }
+.exp-page .lbl { color: #fff !important; border-bottom-color: var(--bk-accent-soft) !important; }
 .exp-page .ornament, .exp-page .exp-div-orn, .exp-page .exp-wm-svg { color: var(--bk-accent) !important; }
 .exp-page .exp-div-rule { background: var(--bk-accent) !important; }
 .exp-page .exp-pgn { color: var(--bk-muted); }
@@ -781,3 +781,43 @@ ol.exp-toc-list li.exp-toc-extra .iname {
   margin-right: 5px; vertical-align: middle; font-family: system-ui, sans-serif;
 }
 .exp-fig-cap { font-size: 10px; color: var(--bk-muted); text-align: center; margin-top: 4px; font-style: italic; }
+
+
+/* === BESPOKE WATERCOLOR DISH ILLUSTRATIONS & SOFT WATERMARKS === */
+.rhead-wc {
+  display: flex; align-items: center; gap: 11px;
+  padding-bottom: 6px; margin-bottom: 6px;
+}
+.rhead-wc .rhead-txt { flex: 1; min-width: 0; }
+.wc-thumb {
+  width: 56px; height: 56px; flex-shrink: 0;
+  border-radius: 50%; object-fit: cover;
+  mix-blend-mode: multiply;
+  box-shadow: 0 0 0 1.5px var(--bk-accent-soft), 0 3px 10px rgba(0,0,0,0.08);
+  background: transparent;
+}
+.exp-compact-rec .wc-thumb { width: 42px; height: 42px; }
+.exp-dense-xl .wc-thumb { width: 38px; height: 38px; }
+.wc-div-medallion {
+  width: 132px; height: 132px; border-radius: 50%; object-fit: cover;
+  margin: 8px auto 14px; display: block;
+  mix-blend-mode: multiply;
+  box-shadow: 0 0 0 2px var(--bk-accent-soft);
+}
+.cov-wc-emblem {
+  width: 126px; height: 126px; border-radius: 50%; object-fit: cover;
+  border: 2.5px solid rgba(235, 206, 146, 0.72);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.42);
+  background: #fffaf1;
+}
+.exp-wm-wrap {
+  margin-top: auto; padding-top: 8px;
+  display: flex; justify-content: center; align-items: center;
+  pointer-events: none;
+}
+.wc-wm {
+  width: 118px; height: 118px; object-fit: contain;
+  opacity: 0.16; mix-blend-mode: multiply;
+  -webkit-mask-image: radial-gradient(circle, rgba(0,0,0,1) 48%, rgba(0,0,0,0) 76%);
+  mask-image: radial-gradient(circle, rgba(0,0,0,1) 48%, rgba(0,0,0,0) 76%);
+}
