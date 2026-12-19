@@ -37,7 +37,7 @@
   // Register Service Worker for offline PWA
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      navigator.serviceWorker.register("./sw.js?v=7").then((r) => r.update()).catch(() => {});
     });
   }
 
@@ -49,8 +49,8 @@
 
   async function init() {
     const [catRes, idxRes] = await Promise.all([
-      fetch("./books/catalog.json"),
-      fetch("./books/search-index.json"),
+      fetch("./books/catalog.json?v=7"),
+      fetch("./books/search-index.json?v=7"),
     ]);
     state.catalog = await catRes.json();
     state.searchIndex = await idxRes.json();
@@ -227,7 +227,7 @@
     if (state.bookCache.has(bookId)) return state.bookCache.get(bookId);
     const meta = state.catalog.books.find((b) => b.id === bookId);
     if (!meta) throw new Error("Livro não encontrado: " + bookId);
-    const res = await fetch(meta.dataUrl);
+    const res = await fetch(meta.dataUrl + (meta.dataUrl.includes("?") ? "&" : "?") + "v=7");
     const data = await res.json();
     data._meta = meta;
     state.bookCache.set(bookId, data);
