@@ -1,7 +1,7 @@
 (() => {
   const PAGE_W = 559;
   const PAGE_H = 794;
-  const APP_VER = "11";
+  const APP_VER = "12";
 
   const state = {
     catalog: null,
