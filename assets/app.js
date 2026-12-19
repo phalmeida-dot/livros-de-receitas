@@ -1,6 +1,7 @@
 (() => {
   const PAGE_W = 559;
   const PAGE_H = 794;
+  const APP_VER = "11";
 
   const state = {
     catalog: null,
@@ -37,7 +38,7 @@
   // Register Service Worker for offline PWA
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js?v=10").then((r) => r.update()).catch(() => {});
+      navigator.serviceWorker.register(`./sw.js?v=${APP_VER}`).then((r) => r.update()).catch(() => {});
     });
   }
 
@@ -49,8 +50,8 @@
 
   async function init() {
     const [catRes, idxRes] = await Promise.all([
-      fetch("./books/catalog.json?v=10"),
-      fetch("./books/search-index.json?v=10"),
+      fetch(`./books/catalog.json?v=${APP_VER}`),
+      fetch(`./books/search-index.json?v=${APP_VER}`),
     ]);
     state.catalog = await catRes.json();
     state.searchIndex = await idxRes.json();
@@ -163,7 +164,7 @@
 
     $("generalMoreWrap").hidden = shown.length >= matches.length;
     $("generalList").querySelectorAll(".gen-item").forEach((card) => {
-      card.addEventListener("click", () => openBook(card.dataset.gb, Number(card.dataset.gp)));
+      card.addEventListener("click", () => openBook(card.dataset.gb, Number(card.dataset.gp), $("generalFilterInput").value || ""));
     });
   }
 
@@ -177,17 +178,25 @@
     $("searchModal").hidden = true;
   }
 
+  function accentRegexPattern(term) {
+    const map = {
+      a: "[aáàâãä]", e: "[eéèêë]", i: "[iíìîï]",
+      o: "[oóòôõö]", u: "[uúùûü]", c: "[cç]", n: "[nñ]"
+    };
+    return term.split("").map((ch) => map[ch] || ch.replace(/[.*+?^${}()|[\]\]/g, "\$&")).join("");
+  }
+
   function highlightText(text, query) {
     const safe = esc(text);
     const terms = norm(query).split(" ").filter((t) => t.length >= 2);
     if (!terms.length) return safe;
-    // Highlight simple case-insensitive matches on original text
-    let out = safe;
-    for (const t of terms.slice(0, 3)) {
-      const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\$&")})`, "ig");
-      out = out.replace(re, "<mark>$1</mark>");
+    const pat = terms.slice(0, 4).map(accentRegexPattern).join("|");
+    try {
+      const re = new RegExp(`(${pat})`, "ig");
+      return safe.replace(re, "<mark>$1</mark>");
+    } catch (_) {
+      return safe;
     }
-    return out;
   }
 
   function runGlobalSearch(rawQuery) {
@@ -220,7 +229,7 @@
     resEl.querySelectorAll(".sr-card").forEach((btn) => {
       btn.addEventListener("click", () => {
         closeSearchModal();
-        openBook(btn.dataset.sb, Number(btn.dataset.sp));
+        openBook(btn.dataset.sb, Number(btn.dataset.sp), $("globalSearchInput").value || "");
       });
     });
   }
@@ -230,14 +239,46 @@
     if (state.bookCache.has(bookId)) return state.bookCache.get(bookId);
     const meta = state.catalog.books.find((b) => b.id === bookId);
     if (!meta) throw new Error("Livro não encontrado: " + bookId);
-    const res = await fetch(meta.dataUrl + (meta.dataUrl.includes("?") ? "&" : "?") + "v=7");
+    const res = await fetch(meta.dataUrl + (meta.dataUrl.includes("?") ? "&" : "?") + `v=${APP_VER}`);
     const data = await res.json();
     data._meta = meta;
     state.bookCache.set(bookId, data);
     return data;
   }
 
-  async function openBook(bookId, pageNum = 1) {
+  function flashTargetSlot(targetPage, query = "") {
+    const book = state.currentBook;
+    if (!book) return;
+    const nums = getSpreadNums(book, state.currentPage);
+    const slot = (nums.left === targetPage) ? $("slotLeft") : (nums.right === targetPage ? $("slotRight") : null);
+    if (!slot) return;
+    slot.classList.remove("slot-flash");
+    void slot.offsetWidth;
+    slot.classList.add("slot-flash");
+    setTimeout(() => slot.classList.remove("slot-flash"), 1400);
+
+    const terms = norm(query).split(" ").filter((t) => t.length >= 2);
+    if (!terms.length) return;
+    const pat = terms.slice(0, 4).map(accentRegexPattern).join("|");
+    let re;
+    try { re = new RegExp(`(${pat})`, "ig"); } catch (_) { return; }
+    const walker = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && re.test(n.nodeValue) && !n.parentElement.closest("script,style,mark")) {
+        re.lastIndex = 0;
+        nodes.push(n);
+      }
+    }
+    for (const tn of nodes.slice(0, 40)) {
+      const span = document.createElement("span");
+      span.innerHTML = esc(tn.nodeValue).replace(re, '<mark class="page-hit">$1</mark>');
+      tn.parentNode.replaceChild(span, tn);
+    }
+  }
+
+  async function openBook(bookId, pageNum = 1, highlightQuery = "") {
     const book = await loadBookData(bookId);
     state.currentBook = book;
     state.currentPage = Math.max(1, Math.min(pageNum, book.pageCount));
@@ -254,6 +295,7 @@
     renderToc(book);
     updateLayoutMode();
     renderSpread(false);
+    if (pageNum > 1 || highlightQuery) flashTargetSlot(state.currentPage, highlightQuery);
     location.hash = `#${book.id}/p${state.currentPage}`;
   }
 
@@ -304,12 +346,7 @@
     $("slotRight").innerHTML = rightNum ? getPageHtml(book, rightNum) : getPageHtml(book, 0);
 
     // Make internal TOC links inside rendered book pages clickable!
-    spread.querySelectorAll("[data-goto-page]").forEach((a) => {
-      a.addEventListener("click", (e) => {
-        e.preventDefault();
-        goToPage(Number(a.dataset.gotoPage));
-      });
-    });
+    wirePageLinks(spread);
 
     // Update footer controls
     const lbl = state.singleMode
@@ -335,11 +372,26 @@
     return { left, right };
   }
 
+  function resolveLinkPage(a) {
+    if (!a) return NaN;
+    if (a.dataset && a.dataset.gotoPage) return Number(a.dataset.gotoPage);
+    const href = a.getAttribute("href") || "";
+    const mp = href.match(/^#p-(\d+)$/);
+    if (mp) return Number(mp[1]);
+    const pgEl = a.querySelector(".pgnum, .ipg");
+    if (pgEl) return Number(pgEl.textContent.trim());
+    return NaN;
+  }
+
   function wirePageLinks(root) {
-    root.querySelectorAll("[data-goto-page]").forEach((a) => {
+    root.querySelectorAll("a[data-goto-page], a[href^='#p-'], a[href^='#rec-']").forEach((a) => {
       a.addEventListener("click", (e) => {
-        e.preventDefault();
-        goToPage(Number(a.dataset.gotoPage));
+        const pg = resolveLinkPage(a);
+        if (Number.isFinite(pg) && pg >= 1) {
+          e.preventDefault();
+          e.stopPropagation();
+          goToPage(pg);
+        }
       });
     });
   }
@@ -459,13 +511,11 @@
 
   function goToPage(pNum) {
     const book = state.currentBook;
-    if (!book) return;
+    if (!book || !Number.isFinite(pNum)) return;
     const clamped = Math.max(1, Math.min(book.pageCount, pNum));
-    if (clamped === state.currentPage) return;
-    const dir = clamped > state.currentPage ? 1 : -1;
-    // Direct jump with quick subtle turn
     state.currentPage = clamped;
     renderSpread();
+    flashTargetSlot(clamped);
     location.hash = `#${book.id}/p${state.currentPage}`;
   }
 
@@ -594,8 +644,8 @@
     });
 
     // Click on left/right edges of book to flip pages
-    $("slotLeft").addEventListener("click", (e) => { if (!e.target.closest("a")) turnPage(-1); });
-    $("slotRight").addEventListener("click", (e) => { if (!e.target.closest("a")) turnPage(1); });
+    $("slotLeft").addEventListener("click", (e) => { if (!e.target.closest("a, button, [data-goto-page]")) turnPage(-1); });
+    $("slotRight").addEventListener("click", (e) => { if (!e.target.closest("a, button, [data-goto-page]")) turnPage(1); });
 
     // Touch swipe for mobile/tablet
     let touchX = 0;
