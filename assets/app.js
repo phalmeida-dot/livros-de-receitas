@@ -37,7 +37,7 @@
   // Register Service Worker for offline PWA
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js?v=9").then((r) => r.update()).catch(() => {});
+      navigator.serviceWorker.register("./sw.js?v=10").then((r) => r.update()).catch(() => {});
     });
   }
 
@@ -49,8 +49,8 @@
 
   async function init() {
     const [catRes, idxRes] = await Promise.all([
-      fetch("./books/catalog.json?v=9"),
-      fetch("./books/search-index.json?v=9"),
+      fetch("./books/catalog.json?v=10"),
+      fetch("./books/search-index.json?v=10"),
     ]);
     state.catalog = await catRes.json();
     state.searchIndex = await idxRes.json();
@@ -90,7 +90,10 @@
             <p class="book-card-desc">${esc(b.description)}</p>
             <div class="book-card-actions">
               <span class="open-cta">Folhear livro →</span>
-              <a class="pdf-mini" href="${esc(pdfHref)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Imprimir / PDF</a>
+              <div class="book-card-links">
+                <a class="wa-mini" href="https://wa.me/?text=${encodeURIComponent(`Veja o livro *${b.volume} — ${b.title}* da Biblioteca de Receitas da Família: ${window.location.origin}${window.location.pathname}#${b.id}/p1`)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Compartilhar este livro no WhatsApp">WhatsApp</a>
+                <a class="pdf-mini" href="${esc(pdfHref)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PDF</a>
+              </div>
             </div>
           </div>
         </article>
@@ -521,6 +524,28 @@
     }
   }
 
+  function shareWhatsApp() {
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    let text = "";
+    if (!$("readerView").hidden && state.currentBook) {
+      const book = state.currentBook;
+      const meta = book._meta || {};
+      const page = state.currentPage || 1;
+      const shareUrl = `${baseUrl}#${book.id}/p${page}`;
+      const match = state.searchIndex.find((it) => it.bookId === book.id && it.page === page);
+      const titleEl = document.querySelector("#readerView h2.rtitle, #readerView .exp-cont-bar .cont-title");
+      const recTitle = (match && match.title) || (titleEl && titleEl.textContent.trim()) || "";
+      if (recTitle && page > 1) {
+        text = `Veja esta receita — *${recTitle}* (${meta.volume || ""} · ${book.title}): ${shareUrl}`;
+      } else {
+        text = `Veja o livro *${meta.volume || ""} — ${book.title}* da Biblioteca de Receitas da Família: ${shareUrl}`;
+      }
+    } else {
+      text = `Confira a *Biblioteca de Receitas da Família* (7 livros completos com busca e modo offline): ${baseUrl}`;
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+  }
+
   function bindEvents() {
     $("btnHome").addEventListener("click", goHome);
     $("brandHome").addEventListener("click", goHome);
@@ -591,6 +616,9 @@
         runGlobalSearch(btn.dataset.q);
       });
     });
+
+    // WhatsApp Share
+    $("btnShareWa").addEventListener("click", shareWhatsApp);
 
     // Install PWA Modal
     $("btnInstall").addEventListener("click", () => { $("installModal").hidden = false; });

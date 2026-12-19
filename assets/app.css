@@ -511,3 +511,35 @@ html, body {
   .book-select { max-width: 148px; padding: 6px 24px 6px 9px; font-size: 12px; }
   .icon-btn, .topbar .pill-btn { min-width: 34px; height: 34px; padding: 0 8px; }
 }
+
+/* === V10 WHATSAPP SHARE === */
+.wa-btn:hover {
+  border-color: rgba(37, 211, 102, 0.55);
+  color: #7ee8a5;
+}
+.book-card-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wa-mini {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f7a44;
+  background: rgba(37, 211, 102, 0.12);
+  border: 1px solid rgba(37, 211, 102, 0.35);
+  padding: 4px 9px;
+  border-radius: 999px;
+  text-decoration: none;
+  transition: background .15s, border-color .15s;
+}
+.wa-mini:hover {
+  background: rgba(37, 211, 102, 0.22);
+  border-color: rgba(37, 211, 102, 0.6);
+}
+@media (max-width: 520px) {
+  .topbar { padding: 7px 6px; gap: 4px; }
+  .topbar-center, .topbar-right { gap: 4px; }
+  .book-switcher { max-width: 128px; padding: 5px 20px 5px 7px; font-size: 11.5px; }
+  .icon-btn, .topbar .pill-btn, .lupa-btn { min-width: 32px; height: 32px; padding: 0 7px; }
+}
