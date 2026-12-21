@@ -1,19 +1,41 @@
 (() => {
   const PAGE_W = 559;
   const PAGE_H = 794;
-  const APP_VER = "14";
+  const APP_VER = "15";
+
+  const SHORT_BOOK = {
+    "salgados-mouta": "Salgados",
+    "receitas-experimentadas": "Experimentadas",
+    "doces-mouta": "Doces",
+    "clube-das-acacias": "Acácias",
+    "panificacao-artesanal": "Panificação",
+    "cozinhart-vol1": "Cozinhart",
+    "paes-caseiros": "Pães Caseiros",
+  };
 
   const state = {
+    manifest: null,
     catalog: null,
-    searchIndex: [],
+    searchIndex: null,
+    searchIndexPromise: null,
     bookCache: new Map(),
+    recipesByBookCache: new Map(),
+    videosData: null,
+    videosPromise: null,
+    cozinhaMod: null,
     currentBook: null,
     currentPage: 1,
+    currentRoute: { view: "shelf" },
     singleMode: window.innerWidth < 960,
     turning: false,
+    zoomed: false,
     generalBookFilter: "all",
     generalLimit: 48,
     deferredPrompt: null,
+    readFontSize: Number(localStorage.getItem("mouta_read_font") || "20"),
+    lastMode: localStorage.getItem("mouta_last_mode") || "cadernos",
+    currentPageRecipes: [],
+    currentPageVideoRecipe: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -35,41 +57,140 @@
       .replace(/"/g, "&quot;");
   }
 
-  // Register Service Worker for offline PWA
+  // Expose tiny shared API for lazy-loaded cozinha.js
+  window.__MOUTA_APP__ = {
+    APP_VER,
+    norm,
+    esc,
+    getManifest: () => state.manifest,
+    navigate: (hash) => navigateHash(hash),
+    openBookPage: (bookId, page) => navigateHash(`#${bookId}/p${page}`),
+    shareWhatsAppCustom: (text) => {
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+    },
+    setModeSwitchUI: (mode) => updateModeSwitchUI(mode),
+  };
+
+  // Service Worker v15 — NEVER reload on first visit!
   if ("serviceWorker" in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register(`./sw.js?v=${APP_VER}`).then((r) => r.update()).catch(() => {});
+      navigator.serviceWorker.register(`./sw.js?v=${APP_VER}`).then((reg) => {
+        reg.update().catch(() => {});
+        if (reg.waiting && hadController) showUpdateToast(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller && hadController) {
+              showUpdateToast(nw);
+            }
+          });
+        });
+      }).catch(() => {});
     });
+  }
+
+  function showUpdateToast(worker) {
+    const toast = $("swUpdateToast");
+    if (!toast) return;
+    toast.hidden = false;
+    $("btnSwReload").onclick = () => {
+      worker.postMessage({ type: "SKIP_WAITING" });
+      navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
+    };
   }
 
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     state.deferredPrompt = e;
-    $("nativeInstallWrap").hidden = false;
+    if ($("nativeInstallWrap")) $("nativeInstallWrap").hidden = false;
   });
 
+  // ------------------------------------------------------------------
+  // FAST BOOT via data/manifest.json (~12 KB); search-index.json lazy
+  // ------------------------------------------------------------------
   async function init() {
-    const [catRes, idxRes] = await Promise.all([
-      fetch(`./books/catalog.json?v=${APP_VER}`),
-      fetch(`./books/search-index.json?v=${APP_VER}`),
-    ]);
-    state.catalog = await catRes.json();
-    state.searchIndex = await idxRes.json();
+    const manRes = await fetch(`./data/manifest.json?v=${APP_VER}`);
+    state.manifest = await manRes.json();
+    state.catalog = {
+      collectionTitle: state.manifest.collectionTitle,
+      collectionSubtitle: state.manifest.collectionSubtitle,
+      books: state.manifest.books,
+    };
 
-    const totalRecs = state.catalog.books.reduce((acc, b) => acc + (b.recipeCount || 0), 0);
-    $("totalRecipesCount").textContent = String(totalRecs);
+    const totalRecs = state.manifest.totals?.recipes || state.catalog.books.reduce((a, b) => a + (b.recipeCount || 0), 0);
+    if ($("totalRecipesCount")) $("totalRecipesCount").textContent = String(totalRecs);
+    const mb = ((state.manifest.totals?.offlineTotalBytes || 9500000) / (1024 * 1024)).toFixed(1).replace(".", ",");
+    if ($("offlineBtnLabel")) {
+      const done = localStorage.getItem("mouta_offline_v15") === "1";
+      $("offlineBtnLabel").textContent = done
+        ? `Coleção pronta para modo avião (${mb} MB)`
+        : `Baixar coleção offline (~${mb} MB)`;
+      if (done && $("btnOfflineDownload")) $("btnOfflineDownload").classList.add("is-ready");
+    }
 
+    // Paint Shelf IMMEDIATELY before search-index.json loads!
     renderShelf();
     renderBookSwitcher();
     renderGeneralFilters();
-    renderGeneralList();
     bindEvents();
-    handleHashRoute();
+    await routeFromHash();
+
+    // Load 841 KB search-index.json in background after initial paint
+    const scheduleBg = window.requestIdleCallback || ((fn) => setTimeout(fn, 450));
+    scheduleBg(() => { ensureSearchIndex().catch(() => {}); });
   }
 
+  async function ensureSearchIndex() {
+    if (state.searchIndex) return state.searchIndex;
+    if (!state.searchIndexPromise) {
+      state.searchIndexPromise = fetch(`./books/search-index.json?v=${APP_VER}`)
+        .then((r) => r.json())
+        .then((data) => {
+          state.searchIndex = data;
+          if (!$("generalPanel").hidden) renderGeneralList();
+          if (!$("searchModal").hidden) runGlobalSearch($("globalSearchInput").value);
+          return data;
+        });
+    }
+    return state.searchIndexPromise;
+  }
+
+  async function ensureVideosData() {
+    if (state.videosData) return state.videosData;
+    if (!state.videosPromise) {
+      state.videosPromise = fetch(`./data/videos.json?v=${APP_VER}`)
+        .then((r) => r.json())
+        .then((d) => { state.videosData = d; return d; })
+        .catch(() => ({ byFicha: {}, byRecipe: {} }));
+    }
+    return state.videosPromise;
+  }
+
+  async function ensureBookRecipes(bookId) {
+    if (state.recipesByBookCache.has(bookId)) return state.recipesByBookCache.get(bookId);
+    const res = await fetch(`./data/recipes/${bookId}.json?v=${APP_VER}`);
+    const list = await res.json();
+    state.recipesByBookCache.set(bookId, list);
+    return list;
+  }
+
+  async function loadCozinhaModule() {
+    if (!state.cozinhaMod) {
+      state.cozinhaMod = await import(`./cozinha.js?v=${APP_VER}`);
+    }
+    return state.cozinhaMod;
+  }
+
+  // ------------------------------------------------------------------
+  // SHELF (7 Books + Fichário da Família)
+  // ------------------------------------------------------------------
   function renderShelf() {
     const el = $("shelfPanel");
-    el.innerHTML = state.catalog.books.map((b) => {
+    const totals = state.manifest?.totals || { fichas: 697, recipes: 773, groups: 57, verifiedVideos: 130 };
+
+    const booksHtml = state.catalog.books.map((b) => {
       const pdfHref = b.printUrl || "#";
       return `
         <article class="book-card" data-open-book="${esc(b.id)}" tabindex="0" role="button" aria-label="Abrir ${esc(b.title)}">
@@ -101,11 +222,49 @@
       `;
     }).join("");
 
+    // Fichário da Família right beside the 7 volumes on the shelf!
+    const ficharioHtml = `
+      <article class="book-card fichario-card" id="openFicharioCard" tabindex="0" role="button" aria-label="Abrir Fichário da Família — Modo Cozinha">
+        <div class="book-cover-preview cov-fichario">
+          <div class="cov-top">
+            <span>MODO COZINHA</span>
+            <span class="cov-badge">Novo · v2</span>
+          </div>
+          <div>
+            <h2 class="cov-title">Fichário da Família</h2>
+            <div class="cov-sub">Acervo Unificado · Escalador, Timers, Vídeos &amp; Custo Real</div>
+          </div>
+          <div class="cov-stats">
+            <span>${totals.fichas} fichas (${totals.recipes} receitas)</span>
+            <span>${totals.groups} comparáveis</span>
+          </div>
+        </div>
+        <div class="book-card-body">
+          <p class="book-card-desc">Todas as receitas dos 7 volumes prontas para a bancada: checklist, multiplicador de porções, timers múltiplos, alertas de castanha, comparador lado a lado e vídeos integrados.</p>
+          <div class="book-card-actions">
+            <span class="open-cta fichario-cta">Abrir Fichário →</span>
+            <div class="book-card-links">
+              <span class="fichario-pill">${totals.fichasWithVideo || 65} com vídeo</span>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+
+    el.innerHTML = booksHtml + ficharioHtml;
+
     el.querySelectorAll("[data-open-book]").forEach((card) => {
-      const open = () => openBook(card.dataset.openBook, 1);
+      const open = () => navigateHash(`#${card.dataset.openBook}/p1`);
       card.addEventListener("click", open);
       card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
     });
+
+    const fCard = $("openFicharioCard");
+    if (fCard) {
+      const openF = () => navigateHash("#cozinha");
+      fCard.addEventListener("click", openF);
+      fCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openF(); } });
+    }
   }
 
   function renderBookSwitcher() {
@@ -115,7 +274,112 @@
     ).join("");
   }
 
-  const SHORT_BOOK = { "salgados-mouta": "Salgados Mouta", "receitas-experimentadas": "Experimentadas", "doces-mouta": "Doces", "clube-das-acacias": "Acácias", "panificacao-artesanal": "Panificação", "cozinhart-vol1": "COZINHART", "paes-caseiros": "Pães Caseiros" };
+  // ------------------------------------------------------------------
+  // UNIFIED ROUTER (hashchange + popstate)
+  // ------------------------------------------------------------------
+  function navigateHash(targetHash) {
+    const normalized = targetHash.startsWith("#") ? targetHash : "#" + targetHash;
+    if (location.hash === normalized) {
+      routeFromHash();
+    } else {
+      location.hash = normalized;
+    }
+  }
+
+  function updateModeSwitchUI(mode) {
+    state.lastMode = mode;
+    try { localStorage.setItem("mouta_last_mode", mode); } catch (_) {}
+    document.querySelectorAll("#modeSwitch .mode-sw-btn").forEach((btn) => {
+      const active = btn.dataset.mode === mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  async function routeFromHash() {
+    const raw = (location.hash || "").replace(/^#/, "");
+    const [pathPart, queryPart] = raw.split("?");
+    const params = new URLSearchParams(queryPart || "");
+    const parts = pathPart.split("/").filter(Boolean);
+
+    if (!parts.length || parts[0] === "estante") {
+      showShelfView();
+      return;
+    }
+
+    if (parts[0] === "cozinha") {
+      await showCozinhaView({
+        kind: parts[1] ? "ficha" : "catalog",
+        fichaId: parts[1] || null,
+        recipeId: parts[2] || null,
+        tab: params.get("tab") || null,
+      });
+      return;
+    }
+
+    if (parts[0] === "comparar" && parts[1]) {
+      await showCozinhaView({
+        kind: "compare",
+        groupId: parts[1],
+      });
+      return;
+    }
+
+    // Legacy & Original Book route: #<bookId> or #<bookId>/p<N>
+    const bookId = parts[0];
+    const exists = state.catalog?.books?.some((b) => b.id === bookId);
+    if (exists) {
+      const pm = (parts[1] || "").match(/^p(\d+)$/i);
+      const pg = pm ? Number(pm[1]) : 1;
+      await openBook(bookId, pg, "", false);
+      return;
+    }
+
+    showShelfView();
+  }
+
+  function showShelfView() {
+    state.currentBook = null;
+    state.currentRoute = { view: "shelf" };
+    $("readerView").hidden = true;
+    $("cozinhaView").hidden = true;
+    $("homeView").hidden = false;
+    document.body.classList.remove("in-reader", "in-cozinha");
+    $("btnHome").hidden = true;
+    $("readerControls").hidden = true;
+    $("brandSub").textContent = "Coleção Família Mouta & Almeida";
+    updateModeSwitchUI("cadernos");
+    window.scrollTo(0, 0);
+    if (state.cozinhaMod && state.cozinhaMod.onLeaveView) state.cozinhaMod.onLeaveView();
+  }
+
+  async function showCozinhaView(route) {
+    state.currentBook = null;
+    state.currentRoute = { view: "cozinha", ...route };
+    $("homeView").hidden = true;
+    $("readerView").hidden = true;
+    $("cozinhaView").hidden = false;
+    document.body.classList.remove("in-reader");
+    document.body.classList.add("in-cozinha");
+    $("btnHome").hidden = false;
+    $("readerControls").hidden = true;
+    $("brandSub").textContent = route.kind === "compare"
+      ? "Comparador de Versões · Vol. I a VII"
+      : "Fichário da Família · Modo Cozinha";
+    updateModeSwitchUI("fichas");
+    window.scrollTo(0, 0);
+
+    const mount = $("cozinhaView");
+    if (!state.cozinhaMod) {
+      mount.innerHTML = `<div class="cz-loading">Abrindo Fichário da Família...</div>`;
+    }
+    const mod = await loadCozinhaModule();
+    await mod.renderCozinha(mount, route);
+  }
+
+  // ------------------------------------------------------------------
+  // GENERAL MODE & UNIFIED SEARCH (100% v1 parity + lazy index)
+  // ------------------------------------------------------------------
   function renderGeneralFilters() {
     const el = $("generalBookFilters");
     const chips = [
@@ -136,6 +400,7 @@
   }
 
   function filterEntries(query, bookFilter = "all") {
+    if (!state.searchIndex) return [];
     const q = norm(query);
     const terms = q ? q.split(" ").filter(Boolean) : [];
     return state.searchIndex.filter((item) => {
@@ -146,6 +411,11 @@
   }
 
   function renderGeneralList() {
+    if (!state.searchIndex) {
+      $("generalMeta").textContent = "Carregando índice completo dos 7 livros...";
+      ensureSearchIndex();
+      return;
+    }
     const q = $("generalFilterInput").value || "";
     const matches = filterEntries(q, state.generalBookFilter);
     const shown = matches.slice(0, state.generalLimit);
@@ -165,15 +435,19 @@
 
     $("generalMoreWrap").hidden = shown.length >= matches.length;
     $("generalList").querySelectorAll(".gen-item").forEach((card) => {
-      card.addEventListener("click", () => openBook(card.dataset.gb, Number(card.dataset.gp), $("generalFilterInput").value || ""));
+      card.addEventListener("click", () => openBook(card.dataset.gb, Number(card.dataset.gp), $("generalFilterInput").value || "", true));
     });
   }
 
-  // UNIFIED SEARCH MODAL (LUPA)
   function openSearchModal() {
     $("searchModal").hidden = false;
     setTimeout(() => $("globalSearchInput").focus(), 40);
-    runGlobalSearch($("globalSearchInput").value);
+    if (!state.searchIndex) {
+      $("searchStatus").textContent = "Carregando índice dos 7 livros...";
+      ensureSearchIndex();
+    } else {
+      runGlobalSearch($("globalSearchInput").value);
+    }
   }
   function closeSearchModal() {
     $("searchModal").hidden = true;
@@ -184,7 +458,7 @@
       a: "[aáàâãä]", e: "[eéèêë]", i: "[iíìîï]",
       o: "[oóòôõö]", u: "[uúùûü]", c: "[cç]", n: "[nñ]"
     };
-    return term.split("").map((ch) => map[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("");
+    return term.split("").map((ch) => map[ch] || ch.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join("");
   }
 
   function highlightText(text, query) {
@@ -201,6 +475,11 @@
   }
 
   function runGlobalSearch(rawQuery) {
+    if (!state.searchIndex) {
+      $("searchStatus").textContent = "Carregando índice dos 7 livros...";
+      ensureSearchIndex();
+      return;
+    }
     const q = (rawQuery || "").trim();
     const resEl = $("searchResults");
     if (!q) {
@@ -230,12 +509,14 @@
     resEl.querySelectorAll(".sr-card").forEach((btn) => {
       btn.addEventListener("click", () => {
         closeSearchModal();
-        openBook(btn.dataset.sb, Number(btn.dataset.sp), $("globalSearchInput").value || "");
+        openBook(btn.dataset.sb, Number(btn.dataset.sp), $("globalSearchInput").value || "", true);
       });
     });
   }
 
-  // BOOK LOADER & 3D FLIPBOOK READER
+  // ------------------------------------------------------------------
+  // ORIGINAL BOOK 3D FLIPBOOK READER (0/738 overflows preserved!)
+  // ------------------------------------------------------------------
   async function loadBookData(bookId) {
     if (state.bookCache.has(bookId)) return state.bookCache.get(bookId);
     const meta = state.catalog.books.find((b) => b.id === bookId);
@@ -260,55 +541,55 @@
 
     const terms = norm(query).split(" ").filter((t) => t.length >= 2);
     if (!terms.length) return;
-    const pat = terms.slice(0, 4).map(accentRegexPattern).join("|");
+    const pat = terms.slice(0, 3).map(accentRegexPattern).join("|");
     let re;
     try { re = new RegExp(`(${pat})`, "ig"); } catch (_) { return; }
-    const walker = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT, null);
+    const walker = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT);
     const nodes = [];
-    let n;
-    while ((n = walker.nextNode())) {
-      if (n.nodeValue && re.test(n.nodeValue) && !n.parentElement.closest("script,style,mark")) {
-        re.lastIndex = 0;
-        nodes.push(n);
-      }
+    while (walker.nextNode()) {
+      const n = walker.currentNode;
+      if (n.nodeValue && re.test(n.nodeValue) && !n.parentElement.closest("script,style,mark")) nodes.push(n);
+      re.lastIndex = 0;
     }
-    for (const tn of nodes.slice(0, 40)) {
+    for (const n of nodes.slice(0, 40)) {
       const span = document.createElement("span");
-      span.innerHTML = esc(tn.nodeValue).replace(re, '<mark class="page-hit">$1</mark>');
-      tn.parentNode.replaceChild(span, tn);
+      span.innerHTML = esc(n.nodeValue).replace(re, '<mark class="pg-hit">$1</mark>');
+      n.parentNode.replaceChild(span, n);
     }
   }
 
-  async function openBook(bookId, pageNum = 1, highlightQuery = "") {
+  async function openBook(bookId, pageNum = 1, highlightQuery = "", pushHistory = true) {
     const book = await loadBookData(bookId);
     state.currentBook = book;
     state.currentPage = Math.max(1, Math.min(pageNum, book.pageCount));
+    state.currentRoute = { view: "reader", bookId, page: state.currentPage };
+    state.zoomed = false;
+    $("bookStage").classList.remove("is-zoomed");
 
+    if (state.cozinhaMod && state.cozinhaMod.onLeaveView) state.cozinhaMod.onLeaveView();
     $("homeView").hidden = true;
+    $("cozinhaView").hidden = true;
     $("readerView").hidden = false;
+    document.body.classList.remove("in-cozinha");
     document.body.classList.add("in-reader");
     $("btnHome").hidden = false;
     $("readerControls").hidden = false;
     $("bookSwitcher").value = book.id;
     $("brandSub").textContent = `${book._meta.volume} · ${book.title}`;
     $("pageSlider").max = String(book.pageCount);
+    updateModeSwitchUI("cadernos");
 
     renderToc(book);
     updateLayoutMode();
     renderSpread(false);
     if (pageNum > 1 || highlightQuery) flashTargetSlot(state.currentPage, highlightQuery);
-    location.hash = `#${book.id}/p${state.currentPage}`;
-  }
 
-  function goHome() {
-    state.currentBook = null;
-    $("readerView").hidden = true;
-    document.body.classList.remove("in-reader");
-    $("homeView").hidden = false;
-    $("btnHome").hidden = true;
-    $("readerControls").hidden = true;
-    $("brandSub").textContent = "Coleção Família Mouta & Almeida";
-    if (location.hash) history.replaceState(null, "", location.pathname);
+    const targetHash = `#${book.id}/p${state.currentPage}`;
+    if (pushHistory && location.hash !== targetHash) {
+      history.pushState(null, "", targetHash);
+    } else if (location.hash !== targetHash) {
+      history.replaceState(null, "", targetHash);
+    }
   }
 
   function getPageHtml(book, pNum) {
@@ -321,11 +602,53 @@
 
   function normalizeSpreadPage(pNum) {
     if (state.singleMode) return pNum;
-    if (pNum <= 1) return 1; // Cover alone on right
-    return pNum % 2 === 0 ? pNum : pNum - 1; // Even page on left, odd on right
+    if (pNum <= 1) return 1;
+    return pNum % 2 === 0 ? pNum : pNum - 1;
   }
 
-  function renderSpread(animateDir = null) {
+  function getSpreadNums(book, pNum) {
+    if (state.singleMode) return { left: 0, right: pNum };
+    if (pNum <= 1) return { left: 0, right: 1 };
+    const left = normalizeSpreadPage(pNum);
+    const right = left + 1 <= book.pageCount ? left + 1 : 0;
+    return { left, right };
+  }
+
+  function preloadNextPages(book, curPage) {
+    const nextNums = [curPage + 1, curPage + 2, curPage + 3].filter((n) => n >= 1 && n <= book.pageCount);
+    for (const n of nextNums) {
+      const html = getPageHtml(book, n);
+      const matches = html.match(/src="(\.\/assets\/[^"]+)"/g);
+      if (matches) {
+        for (const m of matches.slice(0, 3)) {
+          const url = m.slice(5, -1);
+          const img = new Image();
+          img.src = url;
+        }
+      }
+    }
+  }
+
+  async function updatePageBridges() {
+    const book = state.currentBook;
+    if (!book) return;
+    const nums = getSpreadNums(book, state.currentPage);
+    const visiblePages = [nums.left, nums.right].filter((n) => n > 0);
+    try {
+      const [recs, vids] = await Promise.all([ensureBookRecipes(book.id), ensureVideosData()]);
+      const onPage = recs.filter((r) => visiblePages.includes(r.page));
+      state.currentPageRecipes = onPage;
+      $("btnCookPage").hidden = onPage.length === 0;
+      const vidRec = onPage.find((r) => (vids.byRecipe && vids.byRecipe[r.id]) || (vids.byFicha && vids.byFicha[r.fichaId]));
+      state.currentPageVideoRecipe = vidRec || null;
+      $("btnVideoPage").hidden = !vidRec;
+    } catch (_) {
+      $("btnCookPage").hidden = true;
+      $("btnVideoPage").hidden = true;
+    }
+  }
+
+  function renderSpread() {
     const book = state.currentBook;
     if (!book) return;
 
@@ -336,7 +659,7 @@
     if (state.singleMode) {
       rightNum = state.currentPage;
     } else if (state.currentPage === 1) {
-      leftNum = 0; // blank inside cover
+      leftNum = 0;
       rightNum = 1;
     } else {
       leftNum = normalizeSpreadPage(state.currentPage);
@@ -345,11 +668,8 @@
 
     $("slotLeft").innerHTML = leftNum ? getPageHtml(book, leftNum) : getPageHtml(book, 0);
     $("slotRight").innerHTML = rightNum ? getPageHtml(book, rightNum) : getPageHtml(book, 0);
-
-    // Make internal TOC links inside rendered book pages clickable!
     wirePageLinks(spread);
 
-    // Update footer controls
     const lbl = state.singleMode
       ? `Página ${state.currentPage} / ${book.pageCount}`
       : (state.currentPage === 1
@@ -363,14 +683,8 @@
       : (rightNum === 0 || rightNum >= book.pageCount);
 
     scaleBookToFit();
-  }
-
-  function getSpreadNums(book, pNum) {
-    if (state.singleMode) return { left: 0, right: pNum };
-    if (pNum <= 1) return { left: 0, right: 1 };
-    const left = normalizeSpreadPage(pNum);
-    const right = left + 1 <= book.pageCount ? left + 1 : 0;
-    return { left, right };
+    preloadNextPages(book, state.currentPage);
+    updatePageBridges();
   }
 
   function resolveLinkPage(a) {
@@ -424,7 +738,6 @@
 
     if (state.singleMode) {
       if (dir > 0) {
-        // Peel old page away to the left, immediately revealing new page sitting underneath!
         front.innerHTML = getPageHtml(book, oldNums.right);
         back.innerHTML = "";
         $("slotRight").innerHTML = getPageHtml(book, newNums.right);
@@ -435,7 +748,6 @@
         leaf.style.transition = "";
         leaf.classList.add("turning");
       } else {
-        // Swing new page smoothly back from the left over old page!
         front.innerHTML = getPageHtml(book, newNums.right);
         back.innerHTML = "";
         leaf.classList.add("flip-single-prev-start");
@@ -446,7 +758,6 @@
       }
     } else {
       if (dir > 0) {
-        // Desktop FORWARD: slotRight IMMEDIATELY gets newR underneath; leaf flips oldR (front) -> newL (back)!
         front.innerHTML = getPageHtml(book, oldNums.right);
         back.innerHTML = getPageHtml(book, newNums.left);
         $("slotRight").innerHTML = getPageHtml(book, newNums.right);
@@ -457,7 +768,6 @@
         leaf.style.transition = "";
         leaf.classList.add("turning");
       } else {
-        // Desktop BACKWARD: slotLeft IMMEDIATELY gets newL underneath; leaf flips oldL (front) -> newR (back)!
         front.innerHTML = getPageHtml(book, oldNums.left);
         back.innerHTML = getPageHtml(book, newNums.right);
         $("slotLeft").innerHTML = getPageHtml(book, newNums.left);
@@ -472,7 +782,6 @@
 
     const finish = () => {
       state.currentPage = target;
-      // Swap only the covered half (pixel-identical to the landed leaf -> ZERO jump!)
       if (state.singleMode) {
         if (dir < 0) {
           $("slotRight").innerHTML = getPageHtml(book, newNums.right);
@@ -485,7 +794,6 @@
         $("slotRight").innerHTML = getPageHtml(book, newNums.right);
         wirePageLinks($("slotRight"));
       }
-      // Update footer controls & URL without re-rendering untouched slot
       const lbl = state.singleMode
         ? `Página ${state.currentPage} / ${book.pageCount}`
         : (state.currentPage === 1
@@ -501,7 +809,10 @@
       leaf.hidden = true;
       leaf.className = "flip-leaf";
       state.turning = false;
-      location.hash = `#${book.id}/p${state.currentPage}`;
+      // replaceState on page turn so Back exits the book cleanly instead of flipping back 40 pages!
+      history.replaceState(null, "", `#${book.id}/p${state.currentPage}`);
+      preloadNextPages(book, state.currentPage);
+      updatePageBridges();
     };
 
     let done = false;
@@ -517,7 +828,7 @@
     state.currentPage = clamped;
     renderSpread();
     flashTargetSlot(clamped);
-    location.hash = `#${book.id}/p${state.currentPage}`;
+    history.replaceState(null, "", `#${book.id}/p${state.currentPage}`);
   }
 
   function scaleBookToFit() {
@@ -528,8 +839,9 @@
     const availH = wrap.clientHeight - 16;
     const natW = state.singleMode ? PAGE_W : PAGE_W * 2 + 2;
     const natH = PAGE_H;
-    const scale = Math.min(availW / natW, availH / natH, 1.15);
-    spread.style.transform = `scale(${scale.toFixed(4)})`;
+    const base = Math.min(availW / natW, availH / natH, 1.15);
+    const mult = state.zoomed ? 1.55 : 1;
+    spread.style.transform = `scale(${(base * mult).toFixed(4)})`;
   }
 
   function updateLayoutMode() {
@@ -537,6 +849,125 @@
     scaleBookToFit();
   }
 
+  // ------------------------------------------------------------------
+  // MODO LER (1-column readable overlay for Original Books)
+  // ------------------------------------------------------------------
+  function openReadMode() {
+    const book = state.currentBook;
+    if (!book) return;
+    const nums = getSpreadNums(book, state.currentPage);
+    const pagesToRead = [nums.left, nums.right].filter((n) => n > 0);
+    $("readModeTitle").textContent = `${book._meta.volume} · ${book.title}`;
+    $("readModeSub").textContent = `Página${pagesToRead.length > 1 ? "s" : ""} ${pagesToRead.join("–")} · Texto corrido em 1 coluna`;
+
+    const body = $("readModeBody");
+    body.style.fontSize = state.readFontSize + "px";
+    body.innerHTML = pagesToRead.map((pg) => {
+      const pObj = book.pages[pg - 1];
+      const tmp = document.createElement("div");
+      tmp.innerHTML = pObj ? pObj.html : "";
+      tmp.querySelectorAll("img, .exp-runhead, .pgnum").forEach((el) => el.remove());
+      const textBlocks = [];
+      tmp.querySelectorAll("h1, h2, h3, h4, .rtitle, .lbl, .item, .para, p, .exp-prep-body, .exp-author, .tip-box").forEach((el) => {
+        const t = el.textContent.replace(/\s+/g, " ").trim();
+        if (!t) return;
+        if (el.matches("h1,h2,h3,h4,.rtitle")) textBlocks.push(`<h2 class="rm-h2">${esc(t)}</h2>`);
+        else if (el.matches(".lbl")) textBlocks.push(`<h3 class="rm-h3">${esc(t)}</h3>`);
+        else if (el.matches(".exp-author")) textBlocks.push(`<p class="rm-author">${esc(t)}</p>`);
+        else if (el.matches(".item.ing, .para.ing")) textBlocks.push(`<li class="rm-ing">${esc(t)}</li>`);
+        else textBlocks.push(`<p class="rm-p">${esc(t)}</p>`);
+      });
+      const content = textBlocks.length
+        ? textBlocks.join("")
+        : `<p class="rm-p">${esc(tmp.textContent.replace(/\s+/g, " ").trim())}</p>`;
+      return `<section class="rm-page"><div class="rm-pg-badge">Página ${pg}</div>${content}</section>`;
+    }).join("");
+
+    document.querySelectorAll("[data-read-font]").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.readFont) === state.readFontSize);
+    });
+    $("readModeModal").hidden = false;
+  }
+
+  function openCookFromPage(openVideoTab = false) {
+    const list = state.currentPageRecipes;
+    if (!list.length) return;
+    if (openVideoTab && state.currentPageVideoRecipe) {
+      const r = state.currentPageVideoRecipe;
+      navigateHash(`#cozinha/${r.fichaId}/${r.id}?tab=video`);
+      return;
+    }
+    if (list.length === 1) {
+      const r = list[0];
+      navigateHash(`#cozinha/${r.fichaId}/${r.id}`);
+      return;
+    }
+    $("cookPickerList").innerHTML = list.map((r) => `
+      <button class="cook-pick-btn" data-ficha="${esc(r.fichaId)}" data-rec="${esc(r.id)}">
+        <strong>${esc(r.title)}</strong>
+        <span>pág. ${r.page} ${r.author ? "· " + esc(r.author) : ""}</span>
+      </button>
+    `).join("");
+    $("cookPickerList").querySelectorAll(".cook-pick-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("cookPickerModal").hidden = true;
+        navigateHash(`#cozinha/${btn.dataset.ficha}/${btn.dataset.rec}`);
+      });
+    });
+    $("cookPickerModal").hidden = false;
+  }
+
+  // ------------------------------------------------------------------
+  // OFFLINE DOWNLOAD ("Baixar coleção offline" + storage.persist)
+  // ------------------------------------------------------------------
+  async function downloadOfflineCollection() {
+    const btn = $("btnOfflineDownload");
+    const progWrap = $("offlineProgress");
+    const fill = $("offlineProgressFill");
+    const txt = $("offlineProgressTxt");
+    if (!state.manifest?.offlineBundle) return;
+
+    btn.disabled = true;
+    progWrap.hidden = false;
+    const urls = [
+      ...state.manifest.offlineBundle.books,
+      ...state.manifest.offlineBundle.data,
+      ...state.manifest.offlineBundle.webp,
+    ];
+    let done = 0;
+    const cache = await caches.open("receitas-mouta-v15");
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+
+    const batchSize = 6;
+    for (let i = 0; i < urls.length; i += batchSize) {
+      const batch = urls.slice(i, i + batchSize);
+      await Promise.all(batch.map(async (u) => {
+        try {
+          const hit = await cache.match(u, { ignoreSearch: true });
+          if (!hit) {
+            const res = await fetch(u);
+            if (res && res.ok) await cache.put(u, res);
+          }
+        } catch (_) {}
+        done++;
+      }));
+      const pct = Math.round((done / urls.length) * 100);
+      fill.style.width = pct + "%";
+      txt.textContent = `Baixando coleção: ${done}/${urls.length} arquivos (${pct}%)`;
+    }
+
+    try { localStorage.setItem("mouta_offline_v15", "1"); } catch (_) {}
+    btn.disabled = false;
+    btn.classList.add("is-ready");
+    $("offlineBtnLabel").textContent = "Coleção pronta para modo avião ✓";
+    txt.textContent = "Tudo salvo no aparelho! Pode abrir sem internet.";
+  }
+
+  // ------------------------------------------------------------------
+  // TOC & WHATSAPP SHARE
+  // ------------------------------------------------------------------
   function renderToc(book, filter = "") {
     $("tocTitle").textContent = book.title;
     $("tocSub").textContent = `${book.recipeCount} receitas · ${book.pageCount} páginas`;
@@ -566,54 +997,65 @@
     });
   }
 
-  function handleHashRoute() {
-    const h = location.hash.replace(/^#/, "");
-    if (!h) return;
-    const m = h.match(/^([a-z0-9-]+)(?:\/p(\d+))?$/);
-    if (m && state.catalog.books.some((b) => b.id === m[1])) {
-      openBook(m[1], m[2] ? Number(m[2]) : 1);
-    }
-  }
-
   function shareWhatsApp() {
-    const baseUrl = `${window.location.origin}${window.location.pathname}`;
-    let text = "";
-    if (!$("readerView").hidden && state.currentBook) {
-      const book = state.currentBook;
-      const meta = book._meta || {};
-      const page = state.currentPage || 1;
-      const shareUrl = `${baseUrl}#${book.id}/p${page}`;
-      const match = state.searchIndex.find((it) => it.bookId === book.id && it.page === page);
-      const titleEl = document.querySelector("#readerView h2.rtitle, #readerView .exp-cont-bar .cont-title");
-      const recTitle = (match && match.title) || (titleEl && titleEl.textContent.trim()) || "";
-      if (recTitle && page > 1) {
-        text = `Veja esta receita — *${recTitle}* (${meta.volume || ""} · ${book.title}): ${shareUrl}`;
-      } else {
-        text = `Veja o livro *${meta.volume || ""} — ${book.title}* da Biblioteca de Receitas da Família: ${shareUrl}`;
-      }
+    if (state.currentRoute.view === "cozinha" && state.cozinhaMod && state.cozinhaMod.getShareText) {
+      const txt = state.cozinhaMod.getShareText();
+      window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank", "noopener");
+      return;
+    }
+    const url = window.location.href;
+    let text;
+    if (state.currentBook) {
+      text = `Veja *${state.currentBook._meta.volume} — ${state.currentBook.title}* (pág. ${state.currentPage}) na Biblioteca de Receitas da Família: ${url}`;
     } else {
-      text = `Confira a *Biblioteca de Receitas da Família* (7 livros completos com busca e modo offline): ${baseUrl}`;
+      text = `Biblioteca de Receitas da Família Mouta & Almeida (7 volumes + Fichário da Família): ${url}`;
     }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
   }
 
+  // ------------------------------------------------------------------
+  // EVENTS
+  // ------------------------------------------------------------------
   function bindEvents() {
-    $("btnHome").addEventListener("click", goHome);
-    $("brandHome").addEventListener("click", goHome);
+    window.addEventListener("hashchange", routeFromHash);
+    window.addEventListener("popstate", routeFromHash);
 
-    // Home tabs: Escolher Livro vs Modo Geral
+    $("btnHome").addEventListener("click", () => navigateHash("#estante"));
+    $("brandHome").addEventListener("click", () => navigateHash("#estante"));
+    $("brandHome").addEventListener("keydown", (e) => { if (e.key === "Enter") navigateHash("#estante"); });
+
+    // Top Mode Switch: Cadernos | Fichas
+    document.querySelectorAll("#modeSwitch .mode-sw-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.mode;
+        updateModeSwitchUI(mode);
+        if (mode === "fichas") {
+          navigateHash("#cozinha");
+        } else {
+          navigateHash("#estante");
+        }
+      });
+    });
+
+    // Shelf vs General Mode tabs
     $("tabShelf").addEventListener("click", () => {
       $("tabShelf").classList.add("active");
       $("tabGeneral").classList.remove("active");
+      $("tabShelf").setAttribute("aria-selected", "true");
+      $("tabGeneral").setAttribute("aria-selected", "false");
       $("shelfPanel").hidden = false;
       $("generalPanel").hidden = true;
     });
     $("tabGeneral").addEventListener("click", () => {
       $("tabGeneral").classList.add("active");
       $("tabShelf").classList.remove("active");
+      $("tabGeneral").setAttribute("aria-selected", "true");
+      $("tabShelf").setAttribute("aria-selected", "false");
       $("shelfPanel").hidden = true;
       $("generalPanel").hidden = false;
+      renderGeneralList();
     });
+
     $("generalFilterInput").addEventListener("input", () => {
       state.generalLimit = 48;
       renderGeneralList();
@@ -623,30 +1065,64 @@
       renderGeneralList();
     });
 
+    // Offline collection download
+    if ($("btnOfflineDownload")) {
+      $("btnOfflineDownload").addEventListener("click", downloadOfflineCollection);
+    }
+
     // Reader controls
-    $("bookSwitcher").addEventListener("change", (e) => openBook(e.target.value, 1));
+    $("bookSwitcher").addEventListener("change", (e) => navigateHash(`#${e.target.value}/p1`));
     $("btnPrev").addEventListener("click", () => turnPage(-1));
     $("btnNext").addEventListener("click", () => turnPage(1));
     $("pageSlider").addEventListener("input", (e) => goToPage(Number(e.target.value)));
-    $("btnToc").addEventListener("click", () => {
-      $("tocBackdrop").hidden = false;
-      $("tocFilter").value = "";
-      renderToc(state.currentBook);
-      setTimeout(() => $("tocFilter").focus(), 40);
-    });
+    $("btnToc").addEventListener("click", () => { $("tocBackdrop").hidden = false; $("tocFilter").focus(); });
     $("btnCloseToc").addEventListener("click", () => { $("tocBackdrop").hidden = true; });
     $("tocBackdrop").addEventListener("click", (e) => { if (e.target === $("tocBackdrop")) $("tocBackdrop").hidden = true; });
-    $("tocFilter").addEventListener("input", (e) => renderToc(state.currentBook, e.target.value));
-
+    $("tocFilter").addEventListener("input", (e) => { if (state.currentBook) renderToc(state.currentBook, e.target.value); });
     $("btnPrint").addEventListener("click", () => {
-      if (!state.currentBook) return;
-      const url = state.currentBook._meta.printUrl;
+      const url = state.currentBook?._meta?.printUrl;
       if (url) window.open(url, "_blank", "noopener");
     });
 
-    // Click on left/right edges of book to flip pages
+    // Original Book v2 buttons (outside the leaf)
+    $("btnReadMode").addEventListener("click", openReadMode);
+    $("btnCloseReadMode").addEventListener("click", () => { $("readModeModal").hidden = true; });
+    $("readModeModal").addEventListener("click", (e) => { if (e.target === $("readModeModal")) $("readModeModal").hidden = true; });
+    document.querySelectorAll("[data-read-font]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.readFontSize = Number(btn.dataset.readFont);
+        try { localStorage.setItem("mouta_read_font", String(state.readFontSize)); } catch (_) {}
+        $("readModeBody").style.fontSize = state.readFontSize + "px";
+        document.querySelectorAll("[data-read-font]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    $("btnCookPage").addEventListener("click", () => openCookFromPage(false));
+    $("btnVideoPage").addEventListener("click", () => openCookFromPage(true));
+    $("btnCloseCookPicker").addEventListener("click", () => { $("cookPickerModal").hidden = true; });
+    $("cookPickerModal").addEventListener("click", (e) => { if (e.target === $("cookPickerModal")) $("cookPickerModal").hidden = true; });
+
+    // Page flip clicks + double-tap zoom
+    let lastTap = 0;
+    $("bookStage").addEventListener("dblclick", (e) => {
+      if (e.target.closest("a, button")) return;
+      state.zoomed = !state.zoomed;
+      $("bookStage").classList.toggle("is-zoomed", state.zoomed);
+      scaleBookToFit();
+    });
     $("slotLeft").addEventListener("click", (e) => { if (!e.target.closest("a, button, [data-goto-page]")) turnPage(-1); });
-    $("slotRight").addEventListener("click", (e) => { if (!e.target.closest("a, button, [data-goto-page]")) turnPage(1); });
+    $("slotRight").addEventListener("click", (e) => {
+      const now = Date.now();
+      if (now - lastTap < 280) {
+        lastTap = 0;
+        state.zoomed = !state.zoomed;
+        $("bookStage").classList.toggle("is-zoomed", state.zoomed);
+        scaleBookToFit();
+        return;
+      }
+      lastTap = now;
+      if (!e.target.closest("a, button, [data-goto-page]")) turnPage(1);
+    });
 
     // Touch swipe for mobile/tablet
     let touchX = 0;
@@ -656,7 +1132,7 @@
       if (Math.abs(dx) > 48) turnPage(dx < 0 ? 1 : -1);
     }, { passive: true });
 
-    // Permanent Discreet Magnifying Glass (Unified Search)
+    // Unified Search (Lupa)
     $("btnSearch").addEventListener("click", openSearchModal);
     $("btnCloseSearch").addEventListener("click", closeSearchModal);
     $("searchModal").addEventListener("click", (e) => { if (e.target === $("searchModal")) closeSearchModal(); });
@@ -689,6 +1165,8 @@
         closeSearchModal();
         $("tocBackdrop").hidden = true;
         $("installModal").hidden = true;
+        $("readModeModal").hidden = true;
+        $("cookPickerModal").hidden = true;
         return;
       }
       if ((e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) && document.activeElement.tagName !== "INPUT") {
@@ -696,7 +1174,7 @@
         openSearchModal();
         return;
       }
-      if (!$("readerView").hidden && $("searchModal").hidden && $("tocBackdrop").hidden) {
+      if (!$("readerView").hidden && $("searchModal").hidden && $("tocBackdrop").hidden && $("readModeModal").hidden) {
         if (e.key === "ArrowRight") turnPage(1);
         if (e.key === "ArrowLeft") turnPage(-1);
       }
@@ -714,14 +1192,3 @@
     $("shelfPanel").innerHTML = `<p style="color:#f8b4b4">Erro ao carregar a coleção: ${esc(err.message)}</p>`;
   });
 })();
-
-
-if ("serviceWorker" in navigator) {
-  let refreshing = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!refreshing) {
-      refreshing = true;
-      window.location.reload();
-    }
-  });
-}

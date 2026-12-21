@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Livros de Receitas — Coleção Família Mouta &amp; Almeida</title>
-  <meta name="description" content="Coleção completa de 7 livros de receitas da Família Mouta &amp; Almeida, com virada de páginas, busca unificada, impressão em PDF e acesso offline.">
+  <meta name="description" content="Coleção completa de 7 livros de receitas da Família Mouta &amp; Almeida, com Cadernos Originais em 3D, Modo Cozinha com fichas práticas, comparador de versões, vídeos, custo real e acesso offline.">
   <meta name="theme-color" content="#5e1821">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,13 +12,14 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./assets/fonts.css?v=14">
-  <link rel="stylesheet" href="./assets/mouta-book.css?v=14">
-  <link rel="stylesheet" href="./assets/book-shared.css?v=14">
-  <link rel="stylesheet" href="./assets/app.css?v=14">
+  <link rel="stylesheet" href="./assets/fonts.css?v=15">
+  <link rel="stylesheet" href="./assets/mouta-book.css?v=15">
+  <link rel="stylesheet" href="./assets/book-shared.css?v=15">
+  <link rel="stylesheet" href="./assets/app.css?v=15">
+  <link rel="stylesheet" href="./assets/cozinha.css?v=15">
 </head>
 <body>
-  <!-- PERMANENT TOP BAR (always visible on Estante, Modo Geral, and Reader!) -->
+  <!-- PERMANENT TOP BAR -->
   <header class="topbar" id="topbar">
     <div class="topbar-left">
       <button class="icon-btn" id="btnHome" title="Voltar à Estante" aria-label="Voltar à Estante" hidden>
@@ -36,6 +37,18 @@
 
     <div class="topbar-center" id="readerControls" hidden>
       <select class="book-switcher" id="bookSwitcher" aria-label="Trocar de livro"></select>
+      <button class="pill-btn" id="btnReadMode" title="Ler esta página em texto corrido (1 coluna)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span>Ler</span>
+      </button>
+      <button class="pill-btn pill-cook" id="btnCookPage" title="Cozinhar esta receita no Modo Cozinha" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><line x1="6" y1="17" x2="18" y2="17"/></svg>
+        <span>Cozinhar</span>
+      </button>
+      <button class="pill-btn pill-video" id="btnVideoPage" title="Ver vídeo parecido no YouTube" aria-label="Ver vídeo parecido no YouTube" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <span>Vídeo</span>
+      </button>
       <button class="pill-btn" id="btnToc" title="Abrir Índice do Livro">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
         <span>Índice</span>
@@ -47,40 +60,55 @@
     </div>
 
     <div class="topbar-right">
+      <!-- DISCREET MODE SWITCH: CADERNOS | FICHAS -->
+      <div class="mode-switch" id="modeSwitch" role="group" aria-label="Alternar entre Cadernos e Fichas">
+        <button class="mode-sw-btn active" data-mode="cadernos" aria-pressed="true">Cadernos</button>
+        <button class="mode-sw-btn" data-mode="fichas" aria-pressed="false">Fichas</button>
+      </div>
       <!-- DISCREET PERMANENT UNIFIED SEARCH MAGNIFYING GLASS -->
       <button class="lupa-btn" id="btnSearch" title="Pesquisar em todos os livros (receita, nome ou ingrediente) — atalho /" aria-label="Pesquisar em todos os livros">
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       </button>
       <button class="icon-btn wa-btn" id="btnShareWa" title="Compartilhar no WhatsApp" aria-label="Compartilhar no WhatsApp">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.82 14.01c-.25.7-1.45 1.34-2.01 1.42-.52.08-1.18.11-1.91-.12-.44-.14-1.01-.33-1.73-.64-3.04-1.31-5.03-4.38-5.18-4.58-.15-.2-1.24-1.65-1.24-3.15s.78-2.24 1.06-2.55c.28-.3.61-.38.81-.38.2 0 .41.01.59.01.19.01.44-.07.69.53.25.61.86 2.1.93 2.25.08.15.13.33.03.53-.1.2-.15.33-.3.51-.15.18-.32.4-.45.53-.15.15-.31.31-.13.61.18.3.79 1.3 1.7 2.11 1.17 1.04 2.15 1.36 2.45 1.51.3.15.48.13.66-.08.18-.2.76-.89.96-1.19.2-.3.4-.25.68-.15.28.1 1.77.83 2.07.98.3.15.5.23.58.35.08.13.08.73-.17 1.43z"/></svg>
         <span class="btn-lbl">WhatsApp</span>
       </button>
-      <button class="icon-btn" id="btnInstall" title="Instalar como Aplicativo (Android / iOS)" aria-label="Instalar aplicativo">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <button class="icon-btn" id="btnInstall" title="Instalar no celular ou tablet" aria-label="Instalar aplicativo">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
         <span class="btn-lbl">App</span>
       </button>
     </div>
   </header>
 
-  <!-- VIEW 1: HOME (ESCOLHA MANUAL DE LIVRO + MODO GERAL) -->
+  <!-- VIEW 1: HOME (ESTANTE + FICHÁRIO DA FAMÍLIA + MODO GERAL) -->
   <main class="home-view" id="homeView">
     <section class="hero">
-      <div class="hero-kicker">COLEÇÃO COMPLETA · 7 VOLUMES</div>
+      <div class="hero-kicker">COLEÇÃO COMPLETA · 7 VOLUMES + FICHÁRIO</div>
       <h1>Biblioteca de Receitas da Família</h1>
-      <p class="hero-sub">Escolha um livro na estante para folhear ou entre no <strong>Modo Geral</strong> para explorar todas as receitas da coleção reunidas.</p>
+      <p class="hero-sub">Folheie os 7 cadernos históricos originais ou abra o <strong>Fichário da Família</strong> para cozinhar com fichas práticas, escalador, timers, comparador de versões e vídeos.</p>
       <div class="mode-tabs" role="tablist" aria-label="Modo de navegação">
         <button class="mode-tab active" id="tabShelf" role="tab" aria-selected="true">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          Escolher Livro (7)
+          Escolher Livro (7 + Fichário)
         </button>
         <button class="mode-tab" id="tabGeneral" role="tab" aria-selected="false">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          Modo Geral (<span id="totalRecipesCount">...</span> receitas)
+          Modo Geral (<span id="totalRecipesCount">773</span> receitas)
         </button>
+      </div>
+      <div class="offline-bar" id="offlineBar">
+        <button class="offline-btn" id="btnOfflineDownload" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="offlineBtnLabel">Baixar coleção offline (~9,2 MB)</span>
+        </button>
+        <div class="offline-progress" id="offlineProgress" hidden>
+          <div class="offline-progress-track"><div class="offline-progress-fill" id="offlineProgressFill"></div></div>
+          <span class="offline-progress-txt" id="offlineProgressTxt">Preparando...</span>
+        </div>
       </div>
     </section>
 
-    <!-- SHELF PANEL (7 distinct colored book covers) -->
+    <!-- SHELF PANEL (7 distinct colored book covers + Fichário da Família) -->
     <section class="shelf-grid" id="shelfPanel" aria-label="Estante de livros"></section>
 
     <!-- GENERAL MODE PANEL (All 7 books unified, filterable & searchable) -->
@@ -99,6 +127,9 @@
       </div>
     </section>
   </main>
+
+  <!-- VIEW 3: MODO COZINHA & COMPARADOR (LAZY MOUNTED BY cozinha.js) -->
+  <main class="cozinha-view" id="cozinhaView" hidden aria-label="Modo Cozinha — Fichário da Família"></main>
 
   <!-- VIEW 2: INTERACTIVE 3D FLIPBOOK READER -->
   <section class="reader-view" id="readerView" hidden>
@@ -127,9 +158,40 @@
     <footer class="reader-footer">
       <div class="page-indicator" id="pageIndicator">Página 1 / 1</div>
       <input type="range" class="page-slider" id="pageSlider" min="1" max="1" value="1" aria-label="Navegar pelas páginas">
-      <div class="reader-hint">Clique nas bordas, arraste ou use ← →</div>
+      <div class="reader-hint">Clique nas bordas, arraste, toque duplo para ampliar ou use ← →</div>
     </footer>
   </section>
+
+  <!-- MODO LER (1-COLUMN READABLE OVERLAY FOR ORIGINAL BOOKS) -->
+  <div class="modal-backdrop" id="readModeModal" hidden>
+    <div class="read-dialog" role="dialog" aria-label="Modo Leitura da Página">
+      <div class="drawer-head">
+        <div>
+          <strong id="readModeTitle">Modo Leitura</strong>
+          <small id="readModeSub">Texto corrido em 1 coluna · caderno original preservado</small>
+        </div>
+        <div class="read-mode-controls">
+          <button class="font-sz-btn" data-read-font="18" aria-label="Fonte 18px">A</button>
+          <button class="font-sz-btn active" data-read-font="20" aria-label="Fonte 20px">A+</button>
+          <button class="font-sz-btn" data-read-font="22" aria-label="Fonte 22px">A++</button>
+          <button class="font-sz-btn" data-read-font="24" aria-label="Fonte 24px">A+++</button>
+          <button class="icon-btn" id="btnCloseReadMode" aria-label="Fechar modo leitura">✕</button>
+        </div>
+      </div>
+      <div class="read-mode-body" id="readModeBody"></div>
+    </div>
+  </div>
+
+  <!-- COOK PAGE PICKER (WHEN A BOOK PAGE HAS 2+ RECIPES) -->
+  <div class="modal-backdrop" id="cookPickerModal" hidden>
+    <div class="install-dialog" role="dialog" aria-label="Escolher receita da página">
+      <div class="drawer-head">
+        <strong>Cozinhar receita desta página</strong>
+        <button class="icon-btn" id="btnCloseCookPicker" aria-label="Fechar">✕</button>
+      </div>
+      <div class="cook-picker-list" id="cookPickerList"></div>
+    </div>
+  </div>
 
   <!-- TOC DRAWER -->
   <aside class="drawer-backdrop" id="tocBackdrop" hidden>
@@ -178,7 +240,7 @@
         <button class="icon-btn" id="btnCloseInstall" aria-label="Fechar">✕</button>
       </div>
       <div class="install-body">
-        <p>Tenha toda a coleção de 7 livros de receitas na tela inicial do seu celular, tablet ou computador — funciona inclusive <strong>sem internet</strong>!</p>
+        <p>Tenha toda a coleção de 7 livros de receitas e o Fichário da Família na tela inicial do seu celular, tablet ou computador — funciona inclusive <strong>sem internet</strong>!</p>
         <div id="nativeInstallWrap" hidden>
           <button class="primary-btn" id="btnNativeInstall">Instalar agora neste dispositivo</button>
         </div>
@@ -198,6 +260,12 @@
     </div>
   </div>
 
-  <script src="./assets/app.js?v=14"></script>
+  <!-- SW UPDATE TOAST (ONLY ON UPDATES, NEVER FIRST VISIT) -->
+  <div class="sw-toast" id="swUpdateToast" hidden role="status" aria-live="polite">
+    <span>Nova versão disponível</span>
+    <button type="button" id="btnSwReload">Atualizar</button>
+  </div>
+
+  <script src="./assets/app.js?v=15"></script>
 </body>
 </html>
