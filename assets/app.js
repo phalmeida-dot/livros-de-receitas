@@ -1,7 +1,7 @@
 (() => {
   const PAGE_W = 559;
   const PAGE_H = 794;
-  const APP_VER = "15";
+  const APP_VER = "16";
 
   const SHORT_BOOK = {
     "salgados-mouta": "Salgados",
@@ -123,7 +123,7 @@
     if ($("totalRecipesCount")) $("totalRecipesCount").textContent = String(totalRecs);
     const mb = ((state.manifest.totals?.offlineTotalBytes || 9500000) / (1024 * 1024)).toFixed(1).replace(".", ",");
     if ($("offlineBtnLabel")) {
-      const done = localStorage.getItem("mouta_offline_v15") === "1";
+      const done = localStorage.getItem("mouta_offline_v16") === "1";
       $("offlineBtnLabel").textContent = done
         ? `Coleção pronta para modo avião (${mb} MB)`
         : `Baixar coleção offline (~${mb} MB)`;
@@ -935,7 +935,7 @@
       ...state.manifest.offlineBundle.webp,
     ];
     let done = 0;
-    const cache = await caches.open("receitas-mouta-v15");
+    const cache = await caches.open("receitas-mouta-v16");
     if (navigator.storage && navigator.storage.persist) {
       navigator.storage.persist().catch(() => {});
     }
@@ -958,7 +958,7 @@
       txt.textContent = `Baixando coleção: ${done}/${urls.length} arquivos (${pct}%)`;
     }
 
-    try { localStorage.setItem("mouta_offline_v15", "1"); } catch (_) {}
+    try { localStorage.setItem("mouta_offline_v16", "1"); } catch (_) {}
     btn.disabled = false;
     btn.classList.add("is-ready");
     $("offlineBtnLabel").textContent = "Coleção pronta para modo avião ✓";
